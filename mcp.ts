@@ -762,7 +762,9 @@ export default function createMcp(host: Host, web: Web) {
                         return { server, visible: [], matches: [] };
                     }
 
-                    const visible = servers.visible(server);
+                    const visible = servers
+                        .visible(server)
+                        .filter((tool) => !servers.isBlocked(server, tool.name));
                     const matches = visible.filter((tool) => {
                         if (args.tool !== undefined) {
                             return tool.name === args.tool;
