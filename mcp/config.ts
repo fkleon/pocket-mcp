@@ -11,6 +11,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import type { RegisteredMcpServer } from "@earendil-works/pi-coding-agent";
 
 export type Exposure = "codemode" | "deferred" | "direct" | "hidden";
 
@@ -61,6 +62,8 @@ export interface EntryPart {
 export interface ServerEntry {
     name: string;
     config: ServerConfig;
+    /** Present when a regular Pi extension registered this server instead of mcp.json. */
+    source?: { extensionPath: string };
     /** SHA-256 of the entry without `enabled`: the owner's switch holds the one it turned on. */
     fingerprint: string;
     /** Each part of the entry that the fingerprint covers. */
@@ -370,51 +373,53 @@ function unsupported(config: ServerConfig): string | undefined {
 }
 
 /**
- * The servers of `<agentDir>/mcp.json`. Pi Pocket reads only this file, not a project's `.pi/mcp.json`: one server
- * serves all sessions, and Pi can write files in a project.
+ * The servers of `<agentDir>/mcp.json` and the servers regular Pi extensions register. Pi Pocket reads no
+ * project-level configuration: one server serves all sessions, and Pi can write files in a project.
  */
-export async function loadConfig(agentDir: string): Promise<LoadedConfig> {
+export async function loadConfig(
+    agentDir: string,
+    registered: RegisteredMcpServer[] = [],
+): Promise<LoadedConfig> {
     const file = join(agentDir, "mcp.json");
     const loaded: LoadedConfig = { file, servers: [], errors: [] };
-
-    let text: string;
+    const seen = new Map<string, string>();
+    let configured: Record<string, unknown> = {};
 
     try {
-        text = await readFile(file, "utf8");
+        const text = await readFile(file, "utf8");
+        let parsed: unknown;
+        let parsedOk = true;
+
+        try {
+            parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
+        } catch (error) {
+            loaded.errors.push(`${file}: ${(error as Error).message}`);
+            parsedOk = false;
+        }
+
+        if (parsedOk) {
+            if (
+                !isRecord(parsed) ||
+                (parsed.mcpServers !== undefined && !isRecord(parsed.mcpServers))
+            ) {
+                loaded.errors.push(`${file}: expected an object with an "mcpServers" object`);
+            } else {
+                configured = (parsed.mcpServers ?? {}) as Record<string, unknown>;
+            }
+        }
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
             loaded.errors.push(`${file}: ${(error as Error).message}`);
         }
-
-        return loaded;
     }
 
-    let parsed: unknown;
-
-    try {
-        parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
-    } catch (error) {
-        loaded.errors.push(`${file}: ${(error as Error).message}`);
-
-        return loaded;
-    }
-
-    if (!isRecord(parsed) || (parsed.mcpServers !== undefined && !isRecord(parsed.mcpServers))) {
-        loaded.errors.push(`${file}: expected an object with an "mcpServers" object`);
-
-        return loaded;
-    }
-
-    const seen = new Map<string, string>();
-
-    for (const [name, raw] of Object.entries(
-        (parsed.mcpServers ?? {}) as Record<string, unknown>,
-    )) {
+    const add = (name: string, raw: unknown, source?: { extensionPath: string }): void => {
         const config = validateServer(name, raw);
 
         if (typeof config === "string") {
             loaded.errors.push(config);
-            continue;
+
+            return;
         }
 
         // Pi counts names that differ only in "-" and "_" as one server.
@@ -422,12 +427,17 @@ export async function loadConfig(agentDir: string): Promise<LoadedConfig> {
         const clash = seen.get(key);
 
         if (clash !== undefined) {
+            // A server from mcp.json takes precedence over an extension's registration.
+            if (source !== undefined) {
+                return;
+            }
+
             loaded.errors.push(`server "${name}" conflicts with "${clash}"`);
-            continue;
+
+            return;
         }
 
         seen.set(key, name);
-
         const why = unsupported(config);
 
         loaded.servers.push({
@@ -435,8 +445,17 @@ export async function loadConfig(agentDir: string): Promise<LoadedConfig> {
             config,
             fingerprint: fingerprintOf(raw as Record<string, unknown>),
             parts: partsOf(raw as Record<string, unknown>),
+            ...(source === undefined ? {} : { source }),
             ...(why === undefined ? {} : { unsupported: why }),
         });
+    };
+
+    for (const [name, raw] of Object.entries(configured)) {
+        add(name, raw);
+    }
+
+    for (const server of registered) {
+        add(server.name, server.config, { extensionPath: server.extensionPath });
     }
 
     return loaded;
@@ -618,8 +637,10 @@ export class JsonStore<T extends object> {
 const PATTERN_CHARS = /^[A-Za-z0-9_.*-]+$/;
 
 export interface ServerSettings {
-    /** The fingerprint of the entry that the owner turned on in Pi Pocket. */
+    /** The fingerprint of an mcp.json entry that the owner turned on in Pi Pocket. */
     approved?: string;
+    /** An extension-registered server the owner turned off in Pi Pocket. */
+    disabled?: string;
     /** The hash of each part of that entry, to show what changed since. */
     parts?: Record<string, string>;
     /** Plan mode may run the tools that this server marks read-only. */

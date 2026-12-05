@@ -86,6 +86,14 @@ async function route(path: string, body?: object) {
 const shown = async (name: string) =>
     (await route("state")).servers.find((each: { name: string }) => each.name === name);
 
+/** Wait for the configured server, without assuming it is the only registered server. */
+const waitForServer = (name: string) =>
+    until(
+        async () =>
+            (await route("state")).servers.some((each: { name: string }) => each.name === name),
+        "mcp.json read",
+    );
+
 /** Turn a server on, as the owner does from the page: for the entry that the page shows. */
 const turnOn = async (name: string) =>
     route(`servers/${name}/on`, { on: true, fingerprint: (await shown(name)).fingerprint });
@@ -130,7 +138,7 @@ after(async () => {
 });
 
 test("a server runs only as the owner turned it on, and not after its entry changes", async () => {
-    await until(async () => (await route("state")).servers.length === 1, "mcp.json read");
+    await waitForServer("notes");
 
     await mcpCall("notes", "add_note", { text: "one" });
     assert.equal(existsSync(notesFile), false, "the server never ran");
@@ -159,6 +167,44 @@ test("a server runs only as the owner turned it on, and not after its entry chan
     );
     await mcpCall("notes", "add_note", { text: "two" });
     assert.equal(readFileSync(notesFile, "utf8"), "one\n");
+});
+
+test("an installed Pi extension can register an MCP server for Pi Pocket", async () => {
+    const extensionDir = join(process.env.PI_CODING_AGENT_DIR!, "extensions");
+    const extensionNotes = join(root, "registered-notes.txt");
+    const extensionConfig = notes({
+        NOTES_FILE: extensionNotes,
+        PID_FILE: join(root, "registered.pid"),
+    });
+
+    mkdirSync(extensionDir, { recursive: true });
+    writeFileSync(
+        join(extensionDir, "registered-server.ts"),
+        `export default function (pi) { pi.on("session_start", () => pi.registerMcpServer("from_extension", ${JSON.stringify(extensionConfig)})); }`,
+    );
+    writeConfig({});
+
+    await route("reload", {});
+    await until(
+        async () => (await shown("from_extension"))?.status === "connected",
+        "extension-registered MCP server to connect",
+    );
+
+    const server = await shown("from_extension");
+
+    assert.equal(server.pocket, "on");
+    assert.match(server.source, /registered-server\.ts/);
+    await mcpCall("from_extension", "add_note", { text: "registered" });
+    assert.equal(readFileSync(extensionNotes, "utf8"), "registered\n");
+
+    await route("servers/from_extension/plan-mode", { on: true });
+    assert.equal((await shown("from_extension")).planMode, true);
+
+    await route("servers/from_extension/on", {
+        on: false,
+        fingerprint: server.fingerprint,
+    });
+    assert.equal((await shown("from_extension")).pocket, "off");
 });
 
 test("what reaches Pi from a server is fenced, and holds none of its secrets", async () => {
@@ -293,7 +339,7 @@ test("isBlocked with no blocked array returns false", () => {
 test("block route blocks a tool and excludes it from mcp_tools", async () => {
     writeConfig({ notes: notes() });
     await route("reload", {});
-    await until(async () => (await route("state")).servers.length === 1, "mcp.json read");
+    await waitForServer("notes");
     await turnOn("notes");
 
     // Initially all tools are visible
@@ -353,7 +399,7 @@ test("block route blocks a tool and excludes it from mcp_tools", async () => {
 test("block route rejects invalid patterns", async () => {
     writeConfig({ notes: notes() });
     await route("reload", {});
-    await until(async () => (await route("state")).servers.length === 1, "mcp.json read");
+    await waitForServer("notes");
 
     // Empty pattern
     const emptyResponse = await request(`servers/notes/block`, {
@@ -383,7 +429,7 @@ test("block route rejects invalid patterns", async () => {
 test("block route persists across reloads", async () => {
     writeConfig({ notes: notes() });
     await route("reload", {});
-    await until(async () => (await route("state")).servers.length === 1, "mcp.json read");
+    await waitForServer("notes");
     await turnOn("notes");
 
     const stateBefore = await shown("notes");

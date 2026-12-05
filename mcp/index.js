@@ -35,13 +35,13 @@ export default function setup(pocket) {
         return state;
     };
 
-    /** The entry as mcp.json has it, with what changed since the owner turned it on. */
+    /** The server configuration, with what changed since the owner turned it on. */
     function Entry({ server }) {
         const changed = server.parts.filter((part) => part.changed);
 
         return html`<details class="mcp-entry" open=${server.pocket === "changed"}>
             <summary class="small">
-                Entry in mcp.json${changed.length > 0 ? ` · changed: ${changed.map((part) => part.key).join(", ")}` : ""}
+                Configuration${changed.length > 0 ? ` · changed: ${changed.map((part) => part.key).join(", ")}` : ""}
             </summary>
             <p class="small muted">
                 A literal value of env, headers, or oauth.clientSecret shows only its length: see
@@ -161,8 +161,8 @@ export default function setup(pocket) {
         const path = `servers/${encodeURIComponent(server.name)}`;
         const run = (to, body) => act(`${path}/${to}`, body).catch(() => undefined);
         const [label, kind] = STATUS[server.status] ?? [server.status, ""];
-        const live = server.pocket === "on" && server.enabledInFile && !server.unsupported;
-        const canTurnOn = server.enabledInFile && !server.unsupported;
+        const live = server.pocket === "on" && server.enabledInConfig && !server.unsupported;
+        const canTurnOn = server.enabledInConfig && !server.unsupported;
         const pill = live ? label : server.pocket === "changed" ? "Changed" : "Off";
 
         return html`<section class="mcp-server">
@@ -184,6 +184,7 @@ export default function setup(pocket) {
                         })}
                 />
             </div>
+            <div class="small muted">${server.source}</div>
             <div class="mono small mcp-target">${server.kind} · ${server.target}</div>
             ${server.description ? html`<div class="small muted">${server.description}</div>` : null}
             ${
@@ -192,12 +193,12 @@ export default function setup(pocket) {
                     : null
             }
             ${
-                !server.enabledInFile
-                    ? html`<div class="small muted">Off in mcp.json ("enabled": false).</div>`
+                !server.enabledInConfig
+                    ? html`<div class="small muted">Off in the server configuration ("enabled": false).</div>`
                     : null
             }
             ${
-                server.pocket === "changed" && server.enabledInFile
+                server.pocket === "changed" && server.enabledInConfig
                     ? html`<div class="small mcp-warn">
                       Its entry in mcp.json changed after you turned it on. Look at what changed, then
                       turn it on again.
@@ -323,15 +324,15 @@ export default function setup(pocket) {
             return error
                 ? html`<div class="error-box">${error}</div>
                       <button class="button" onClick=${refresh}>Try again</button>`
-                : html`<${Loader} label="Reading mcp.json" />`;
+                : html`<${Loader} label="Loading MCP servers" />`;
         }
 
         return html`<div class="mcp-page">
             <p class="small muted">
-                The servers of <span class="mono">${state.file}</span>, which Pi's terminal app uses
-                too. Each server is a program that runs with your rights, and Lancet Guard does not
-                check the calls of its tools. Pi Pocket starts a server only after you turn it on here,
-                and again after each change to its entry.
+                Servers from <span class="mono">${state.file}</span> and the MCP registrations of
+                installed Pi extensions. Extension-registered servers start automatically; mcp.json
+                servers need your approval here. Each server runs with your rights, and Lancet Guard
+                does not check the calls of its tools.
             </p>
             <div class="mcp-row">
                 <button
@@ -339,7 +340,7 @@ export default function setup(pocket) {
                     disabled=${busy}
                     onClick=${() => act("reload", {}).catch(() => undefined)}
                 >
-                    Read mcp.json again
+                    Reload MCP servers and extensions
                 </button>
             </div>
             ${error ? html`<div class="error-box">${error}</div>` : null}
@@ -353,8 +354,8 @@ export default function setup(pocket) {
             ${
                 state.servers.length === 0
                     ? html`<p class="muted">
-                      mcp.json has no servers. Add one with <span class="mono">pi mcp add</span> in a
-                      terminal, then read mcp.json again.
+                      No MCP servers were found. Add one with <span class="mono">pi mcp add</span> or
+                      register one from a Pi extension, then reload.
                   </p>`
                     : state.servers.map(
                           (server) =>

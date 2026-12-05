@@ -1,15 +1,15 @@
 # pocket-mcp
 
-MCP servers for [Pi Pocket](https://github.com/TannerMidd/pi-pocket). This drop-in extension connects Pi Pocket to the [Model Context Protocol](https://modelcontextprotocol.io) servers in Pi's own `mcp.json`. Pi can then find and call the tools of these servers.
+MCP servers for [Pi Pocket](https://github.com/TannerMidd/pi-pocket). This drop-in extension connects Pi Pocket to the [Model Context Protocol](https://modelcontextprotocol.io) servers in Pi's `mcp.json` and to servers registered by installed regular Pi extensions. Pi can then find and call their tools.
 
-Pi's terminal app has MCP built in. Pi Pocket runs on Pi Durable, and does not have it. This extension gives it to Pi Pocket, with Pi's own MCP client (`@earendil-works/pi-mcp`) and Pi's own configuration file. Thus the terminal app and Pi Pocket use the same servers.
+Pi's terminal app has MCP built in. Pi Pocket runs on Pi Durable, and does not have it. This extension gives MCP support to Pi Pocket, with Pi's own MCP client (`@earendil-works/pi-mcp`) and extension loader. It reads Pi's user `mcp.json`, loads the owner's enabled global Pi extensions, and uses the same server registrations as Pi.
 
 > [!WARNING]
-> **An MCP server is a program that runs with your rights.** A stdio server can read and change all your files, and an HTTP server gets the data that Pi sends to it. Lancet Guard does not check the calls of MCP tools. Turn on only the servers that you trust. Each person who can steer a session can make Pi call the tools of the servers that are on.
+> **An MCP server is a program that runs with your rights.** A stdio server can read and change all your files, and an HTTP server gets the data that Pi sends to it. Lancet Guard does not check the calls of MCP tools. Servers from `mcp.json` still need approval in the MCP page. Servers registered by installed Pi extensions start automatically in this proof of concept; turn off ones you do not want Pi Pocket to run. Each person who can steer a session can make Pi call tools of servers that are on.
 
 ## What it adds
 
-- **The MCP page** (for the owner only): the plug button on the rail, or **MCP servers** in the launcher. It shows each server of `mcp.json`, its entry, its state, its error output, and its tools. On this page you can:
+- **The MCP page** (for the owner only): the plug button on the rail, or **MCP servers** in the launcher. It shows servers from `mcp.json` and regular Pi extensions, their configuration, state, error output, and tools. On this page you can:
     - turn a server on or off in Pi Pocket,
     - connect a server again,
     - sign in to an HTTP server, or sign out,
@@ -30,7 +30,7 @@ You need a Pi Pocket release after 0.14.0. From that release, drop-ins can impor
 
 ## Add servers
 
-The extension reads `~/.pi/agent/mcp.json`: the user file of Pi's terminal app. Use the same format, or add a server with Pi's commands in a terminal:
+The extension reads `~/.pi/agent/mcp.json`: the user file of Pi's terminal app. It also loads enabled regular Pi extensions from the same user-level Pi resource settings. Extensions that call `pi.registerMcpServer()` during loading or `session_start` contribute servers automatically. Pi Pocket runs each server once for all sessions. The POC does not run other Pi extension hooks or features. Use the same `mcp.json` format, or add a configured server with Pi's commands in a terminal:
 
 ```bash
 pi mcp add notes -- npx -y @modelcontextprotocol/server-memory@2026.8.31
@@ -56,7 +56,7 @@ Pi's [MCP documentation](https://github.com/earendil-works/pi/blob/main/packages
 
 ### Turn a server on
 
-A new server is off in Pi Pocket. Examine its entry on the MCP page, then turn it on with its switch. Pi Pocket then starts it, and Pi can use its tools.
+A new `mcp.json` server is off in Pi Pocket. Examine its entry on the MCP page, then turn it on with its switch. A server registered by an installed Pi extension starts automatically, unless its config has `enabled: false` or you turn it off in Pi Pocket. Pi can then use its tools.
 
 The page shows each part of the entry: the command and its arguments, or the address, and `cwd`, `env`, `headers`, `oauth`, and the other fields. All values show in full, with these exceptions:
 
@@ -83,7 +83,7 @@ The switch stops a changed entry that you did not see. For example, Pi can chang
 - **No roots.** Pi Pocket does not send roots (folders) to servers.
 - **Environment.** A stdio server gets the environment of Pi Pocket's server, and the `env` of its entry. Values in `env` and `headers` can name environment variables (`${GITHUB_TOKEN}`) or run a command (`"!gh auth token"`), as in the terminal app.
 - **Exposure.** Pi Pocket does not use `exposure` and `toolExposure`, except `hidden`: a hidden tool is not available to Pi. All other tools are available through `mcp_tools` and `mcp_call`.
-- **Only the user file.** Pi Pocket does not read the `.pi/mcp.json` of a project. A server serves all sessions, and Pi can write files in a project.
+- **Shared configuration.** Pi Pocket reads only the user's `mcp.json` and global Pi extensions. It does not load project-local Pi extensions or `.pi/mcp.json`: a server serves all sessions, and Pi can write files in a project.
 - **Stopping.** When a server goes off, Pi Pocket closes its input, then stops its process group. A program that a server started in a group of its own can continue to run.
 
 ### Not supported (yet)
@@ -146,6 +146,7 @@ The `oauth` fields of an entry work as in the terminal app: `clientId`, `clientS
 
 ## What it reads, writes, and contacts
 
+- **Reads and executes** the owner's enabled global Pi extensions, including configured packages, through Pi's resource loader. It runs their module factories and their `session_start` handlers to collect calls to `pi.registerMcpServer()`. It does not provide a complete Pi extension session: other registered tools, commands, hooks, and lifecycle events are not run. Reloading the MCP page runs those extension factories again.
 - **Reads** `~/.pi/agent/mcp.json`, the environment variables that its `env`, `headers`, and `oauth.clientSecret` values name, and the output of the commands that these values give (`!command`, run with your shell).
 - **Starts** the stdio servers that you turned on.
 - **Contacts** the HTTP servers that you turned on. For a server that signs in with OAuth, it also contacts its authorization server: to sign in, and to refresh the tokens.
