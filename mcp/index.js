@@ -161,8 +161,13 @@ export default function setup(pocket) {
         const path = `servers/${encodeURIComponent(server.name)}`;
         const run = (to, body) => act(`${path}/${to}`, body).catch(() => undefined);
         const [label, kind] = STATUS[server.status] ?? [server.status, ""];
-        const live = server.pocket === "on" && server.enabledInConfig && !server.unsupported;
-        const canTurnOn = server.enabledInConfig && !server.unsupported;
+        const live =
+            server.pocket === "on" &&
+            (server.enabledInConfig || server.source?.startsWith("Pi extension")) &&
+            !server.unsupported;
+        const canTurnOn =
+            !server.unsupported &&
+            (server.enabledInConfig || server.source?.startsWith("Pi extension"));
         const pill = live ? label : server.pocket === "changed" ? "Changed" : "Off";
 
         return html`<section class="mcp-server">
@@ -190,11 +195,6 @@ export default function setup(pocket) {
             ${
                 server.unsupported
                     ? html`<div class="small mcp-warn">Pi Pocket cannot run it: ${server.unsupported}.</div>`
-                    : null
-            }
-            ${
-                !server.enabledInConfig
-                    ? html`<div class="small muted">Off in the server configuration ("enabled": false).</div>`
                     : null
             }
             ${

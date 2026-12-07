@@ -56,7 +56,7 @@ Pi's [MCP documentation](https://github.com/earendil-works/pi/blob/main/packages
 
 ### Turn a server on
 
-A new `mcp.json` server is off in Pi Pocket. Examine its entry on the MCP page, then turn it on with its switch. A server registered by an installed Pi extension starts automatically, unless its config has `enabled: false` or you turn it off in Pi Pocket. Pi can then use its tools.
+A new `mcp.json` server is off in Pi Pocket. Examine its entry on the MCP page, then turn it on with its switch. A server registered by an installed Pi extension starts automatically, unless you turn it off in Pi Pocket. Pi can then use its tools.
 
 The page shows each part of the entry: the command and its arguments, or the address, and `cwd`, `env`, `headers`, `oauth`, and the other fields. All values show in full, with these exceptions:
 
@@ -67,7 +67,7 @@ Values that change what a program runs show in full, also when their names look 
 
 The switch keeps a fingerprint (a SHA-256 hash) of the entry that the page showed. When the entry changes, Pi Pocket stops the server at its next read of `mcp.json`: when it starts, when you tap **Read mcp.json again**, and when you use a switch. The page then shows **Changed**, and which parts changed. Examine them, then turn the server on again.
 
-`"enabled": false` in `mcp.json` turns a server off in the terminal app and in Pi Pocket.
+`"enabled": false` in `mcp.json` turns a server off in the terminal app and in Pi Pocket. For servers registered by a Pi extension, the switch on the MCP page overrides the extension's `enabled` setting: you can turn such a server on even when its config has `enabled: false`, or force it off even when its config has `enabled: true`. The override is stored in `~/.pi-pocket/mcp/settings.json`.
 
 #### What the switch does not stop
 
@@ -150,7 +150,7 @@ The `oauth` fields of an entry work as in the terminal app: `clientId`, `clientS
 - **Reads** `~/.pi/agent/mcp.json`, the environment variables that its `env`, `headers`, and `oauth.clientSecret` values name, and the output of the commands that these values give (`!command`, run with your shell).
 - **Starts** the stdio servers that you turned on.
 - **Contacts** the HTTP servers that you turned on. For a server that signs in with OAuth, it also contacts its authorization server: to sign in, and to refresh the tokens.
-- **Writes** `~/.pi-pocket/mcp/settings.json` (the servers that you turned on, with the hashes of their entries, and the plan-mode switches) and `~/.pi-pocket/mcp/oauth.json` (the sign-in tokens). Both are only for your user.
+- **Writes** `~/.pi-pocket/mcp/settings.json` (the servers that you turned on, with the hashes of their entries, the plan-mode switches, and the `enabled` override for extension-registered servers) and `~/.pi-pocket/mcp/oauth.json` (the sign-in tokens). Both are only for your user.
 - **Listens** on the loopback address of the redirect (`127.0.0.1` by default) while a sign-in waits, for at most 10 minutes.
 - It does not change `mcp.json`.
 

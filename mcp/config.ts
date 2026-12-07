@@ -647,6 +647,8 @@ export interface ServerSettings {
     planMode?: boolean;
     /** Tool names or wildcard patterns that Pi does not get to see. */
     blocked?: string[];
+    /** Override the `enabled` state of an extension-registered server: `true` to force on, `false` to force off. */
+    enabledOverride?: boolean;
 }
 
 /** Whether a pattern matches a tool name. */

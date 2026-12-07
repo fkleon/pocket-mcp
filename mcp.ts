@@ -192,8 +192,14 @@ class Servers {
     #on(entry: ServerEntry): boolean {
         const settings = serverSettings(this.settings, entry.name);
 
+        // For extension-registered servers, the owner's explicit override takes precedence over the config's `enabled`.
+        const enabled =
+            entry.source !== undefined
+                ? (settings.enabledOverride ?? entry.config.enabled !== false)
+                : entry.config.enabled !== false;
+
         return (
-            entry.config.enabled !== false &&
+            enabled &&
             entry.unsupported === undefined &&
             (entry.source !== undefined
                 ? settings.disabled !== entry.fingerprint
@@ -311,8 +317,14 @@ class Servers {
             const next: ServerSettings =
                 entry.source !== undefined
                     ? on
-                        ? { planMode: current.planMode === true }
-                        : { disabled: entry.fingerprint }
+                        ? {
+                              enabledOverride: true,
+                              planMode: current.planMode === true,
+                          }
+                        : {
+                              disabled: entry.fingerprint,
+                              enabledOverride: false,
+                          }
                     : on
                       ? {
                             approved: entry.fingerprint,
@@ -448,9 +460,9 @@ class Servers {
         const shown = server ? new Set(this.visible(server)) : new Set<Tool>();
         const pocket =
             entry.source !== undefined
-                ? entry.config.enabled === false ||
-                  entry.unsupported !== undefined ||
-                  settings.disabled === entry.fingerprint
+                ? settings.disabled === entry.fingerprint ||
+                  (settings.enabledOverride !== true && entry.config.enabled === false) ||
+                  entry.unsupported !== undefined
                     ? "off"
                     : "on"
                 : settings.approved === undefined
